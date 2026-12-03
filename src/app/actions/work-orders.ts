@@ -8,6 +8,7 @@ import { computeNextDue } from "@/lib/maintenance";
 import { Prisma } from "@/generated/prisma/client";
 import { Priority, RepairMode, WorkOrderItemType, WorkOrderStatus, WorkOrderType } from "@/generated/prisma/enums";
 import { getAppSettings } from "@/lib/settings";
+import { moveStock, returnWorkOrderParts } from "@/lib/stock";
 import { AuthRequiredError, requireUser } from "@/lib/auth/current-user";
 import { run } from "./run";
 
@@ -62,7 +63,7 @@ export async function createWorkOrder(_: ActionState, fd: FormData): Promise<Act
 
 /** Changes status and handles side effects: start → vehicle under repair; complete → update mileage, plans, vehicle status */
 export async function changeWorkOrderStatus(_: ActionState, fd: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (me) => {
     const id = str(fd, "workOrderId", "ใบสั่งงาน", true);
     const status = oneOf(fd, "status", Object.values(WorkOrderStatus));
     if (!status) throw new FormError("สถานะไม่ถูกต้อง");
@@ -83,6 +84,7 @@ export async function changeWorkOrderStatus(_: ActionState, fd: FormData): Promi
     }
 
     const now = new Date();
+    let returnedParts = 0;
     await prisma.$transaction(async (tx) => {
       await tx.workOrder.update({
         where: { id },
@@ -104,6 +106,9 @@ export async function changeWorkOrderStatus(_: ActionState, fd: FormData): Promi
         const otherOpen = await tx.workOrder.count({ where: { vehicleId: wo.vehicleId, status: "IN_PROGRESS", id: { not: id } } });
         if (!otherOpen) await tx.vehicle.updateMany({ where: { id: wo.vehicleId, status: "IN_MAINTENANCE" }, data: { status: "ACTIVE" } });
       }
+
+      // Cancelled job: the parts drawn from stock were never used, put them back
+      if (status === "CANCELLED") returnedParts = await returnWorkOrderParts(tx, wo, me.id);
 
       if (status === "COMPLETED") {
         const km = Math.max(wo.odometerKm ?? 0, wo.vehicle.currentOdometerKm);
@@ -134,7 +139,7 @@ export async function changeWorkOrderStatus(_: ActionState, fd: FormData): Promi
       IN_PROGRESS: "เริ่มดำเนินการแล้ว รถถูกตั้งสถานะเป็นกำลังซ่อม",
       ON_HOLD: "พักงานไว้ชั่วคราว",
       COMPLETED: "ปิดงานเรียบร้อย อัปเดตแผนบำรุงรักษาแล้ว · ส่งเข้ารออนุมัติค่าใช้จ่าย",
-      CANCELLED: "ยกเลิกใบสั่งงานแล้ว",
+      CANCELLED: returnedParts ? `ยกเลิกใบสั่งงานแล้ว · คืนอะไหล่ ${returnedParts} รายการเข้าคลัง` : "ยกเลิกใบสั่งงานแล้ว",
     };
     return messages[status] ?? "อัปเดตสถานะแล้ว";
   });
@@ -150,7 +155,7 @@ async function recalcTotals(tx: Prisma.TransactionClient, workOrderId: string) {
 }
 
 export async function addWorkOrderItem(_: ActionState, fd: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (me) => {
     const workOrderId = str(fd, "workOrderId", "ใบสั่งงาน", true);
     const itemType = oneOf(fd, "itemType", Object.values(WorkOrderItemType));
     if (!itemType) throw new FormError("กรุณาเลือกประเภทรายการ");
@@ -158,7 +163,10 @@ export async function addWorkOrderItem(_: ActionState, fd: FormData): Promise<Ac
     const quantity = decimal(fd, "quantity", "จำนวน") ?? 1;
     if (quantity <= 0) throw new FormError("จำนวนต้องมากกว่า 0");
 
-    const wo = await prisma.workOrder.findUniqueOrThrow({ where: { id: workOrderId }, select: { status: true } });
+    const wo = await prisma.workOrder.findUniqueOrThrow({
+      where: { id: workOrderId },
+      select: { status: true, code: true, repairMode: true, provider: { select: { name: true } } },
+    });
     if (wo.status === "COMPLETED" || wo.status === "CANCELLED") throw new FormError("ใบสั่งงานนี้ปิดไปแล้ว แก้ไขรายการไม่ได้");
 
     // Stock is touched only when the company keeps a stock; otherwise every part is a typed-in purchase
@@ -172,7 +180,11 @@ export async function addWorkOrderItem(_: ActionState, fd: FormData): Promise<Ac
       await tx.workOrderItem.create({
         data: { workOrderId, itemType, description, quantity, unitCost, totalCost: quantity * unitCost, partId: part?.id, serviceTypeId: str(fd, "serviceTypeId") },
       });
-      if (part) await tx.part.update({ where: { id: part.id }, data: { stockQuantity: { decrement: quantity } } });
+      if (part) {
+        // An outside-garage job can still take the company's own part with it; say so in the ledger
+        const where = wo.repairMode === "EXTERNAL" ? ` (ส่งอู่ภายนอก${wo.provider ? `: ${wo.provider.name}` : ""})` : "";
+        await moveStock(tx, { partId: part.id, type: "OUT", quantity: -quantity, unitCost, note: `เบิกให้ใบสั่งงาน ${wo.code}${where}`, workOrderId, userId: me.id });
+      }
       await recalcTotals(tx, workOrderId);
     });
     return `เพิ่ม "${description}" แล้ว`;
@@ -180,14 +192,24 @@ export async function addWorkOrderItem(_: ActionState, fd: FormData): Promise<Ac
 }
 
 export async function removeWorkOrderItem(_: ActionState, fd: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (me) => {
     const id = str(fd, "itemId", "รายการ", true);
-    const item = await prisma.workOrderItem.findUniqueOrThrow({ where: { id }, include: { workOrder: { select: { status: true } } } });
+    const item = await prisma.workOrderItem.findUniqueOrThrow({ where: { id }, include: { workOrder: { select: { status: true, code: true } } } });
     if (item.workOrder.status === "COMPLETED" || item.workOrder.status === "CANCELLED") throw new FormError("ใบสั่งงานนี้ปิดไปแล้ว แก้ไขรายการไม่ได้");
     await prisma.$transaction(async (tx) => {
       await tx.workOrderItem.delete({ where: { id } });
       // Return the part to stock
-      if (item.partId) await tx.part.update({ where: { id: item.partId }, data: { stockQuantity: { increment: item.quantity } } });
+      if (item.partId) {
+        await moveStock(tx, {
+          partId: item.partId,
+          type: "RETURN",
+          quantity: Number(item.quantity),
+          unitCost: Number(item.unitCost),
+          note: `คืนสต็อก: ลบรายการจากใบสั่งงาน ${item.workOrder.code}`,
+          workOrderId: item.workOrderId,
+          userId: me.id,
+        });
+      }
       await recalcTotals(tx, item.workOrderId);
     });
     return "ลบรายการแล้ว";

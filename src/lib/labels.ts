@@ -6,6 +6,7 @@ import type {
   OdometerSource,
   Priority,
   RepairMode,
+  StockMovementType,
   UserRole,
   VehicleStatus,
   VehicleType,
@@ -110,4 +111,12 @@ export function options<T extends string>(map: LabelMap<T>) {
 export const repairMode: LabelMap<RepairMode> = {
   IN_HOUSE: { label: "ซ่อมเอง", tone: "primary" },
   EXTERNAL: { label: "ส่งอู่ภายนอก", tone: "info" },
+};
+
+export const stockMovementType: LabelMap<StockMovementType> = {
+  OPENING: { label: "ยอดยกมา", tone: "neutral" },
+  IN: { label: "รับเข้า", tone: "success" },
+  OUT: { label: "เบิกออก", tone: "warning" },
+  RETURN: { label: "คืนเข้าคลัง", tone: "info" },
+  ADJUSTMENT: { label: "ปรับยอด", tone: "primary" },
 };
