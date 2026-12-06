@@ -6,12 +6,14 @@ import { createServiceType, toggleActive } from "@/app/actions/catalog";
 import { ActionButton, ModalForm } from "@/components/ui/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { EmptyState, PageHeader, Table, TableSkeleton, Td, Th, Tr } from "@/components/ui/data";
+import { EmptyState, NoSearchResults, PageHeader, Table, TableSkeleton, Td, Th, Tr, Toolbar } from "@/components/ui/data";
+import { ClearFilters, FilterSelect, SearchInput } from "@/components/ui/filters";
+import { contains, getParam, getSearchQuery } from "@/lib/search";
 import { Field, FormGrid, Input, Textarea } from "@/components/ui/field";
 
 export const metadata = { title: "ประเภทงานบริการ" };
 
-export default function ServiceTypesPage() {
+export default function ServiceTypesPage({ searchParams }: PageProps<"/service-types">) {
   return (
     <>
       <PageHeader
@@ -41,43 +43,62 @@ export default function ServiceTypesPage() {
         }
       />
       <Suspense fallback={<Card><TableSkeleton rows={8} /></Card>}>
-        <List />
+        <List searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function List() {
+async function List({ searchParams }: { searchParams: PageProps<"/service-types">["searchParams"] }) {
   await connection();
-  const rows = await prisma.serviceType.findMany({ orderBy: [{ isActive: "desc" }, { name: "asc" }], include: { _count: { select: { maintenancePlans: true } } } });
+  const sp = await searchParams;
+  const q = getSearchQuery(sp);
+  const active = getParam(sp, "active"); // 1 | 0
+  const filtered = Boolean(q || active);
+  const rows = await prisma.serviceType.findMany({
+    where: {
+      ...(q ? { OR: [{ name: contains(q) }, { code: contains(q) }, { description: contains(q) }] } : {}),
+      ...(active === "1" ? { isActive: true } : active === "0" ? { isActive: false } : {}),
+    },
+    orderBy: [{ isActive: "desc" }, { name: "asc" }],
+    include: { _count: { select: { maintenancePlans: true } } },
+  });
   return (
-    <Card className="animate-fade-up overflow-hidden">
-      {rows.length === 0 ? (
-        <EmptyState icon={<Wrench />} title="ยังไม่มีงานบริการ" />
-      ) : (
-        <Table>
-          <thead>
-            <tr><Th>งานบริการ</Th><Th>รหัส</Th><Th>รอบ กม.</Th><Th>รอบเดือน</Th><Th>ใช้ในแผน</Th><Th>สถานะ</Th><Th /></tr>
-          </thead>
-          <tbody>
-            {rows.map((s) => (
-              <Tr key={s.id} className={s.isActive ? "" : "opacity-55"}>
-                <Td className="font-medium">{s.name}{s.description ? <p className="text-xs font-normal text-muted">{s.description}</p> : null}</Td>
-                <Td className="font-mono text-xs text-muted">{s.code}</Td>
-                <Td className="tabular-nums">{s.defaultIntervalKm ? s.defaultIntervalKm.toLocaleString("th-TH") : "—"}</Td>
-                <Td className="tabular-nums">{s.defaultIntervalMonths ?? "—"}</Td>
-                <Td className="tabular-nums">{s._count.maintenancePlans} คัน</Td>
-                <Td><Badge tone={s.isActive ? "success" : "neutral"} dot>{s.isActive ? "ใช้งาน" : "ปิดใช้งาน"}</Badge></Td>
-                <Td className="text-right">
-                  <ActionButton action={toggleActive} fields={{ kind: "serviceType", id: s.id, active: String(!s.isActive) }} variant="ghost">
-                    {s.isActive ? "ปิดใช้งาน" : "เปิดใช้งาน"}
-                  </ActionButton>
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
-      )}
-    </Card>
+    <>
+      <Toolbar search={<SearchInput placeholder="ค้นหาชื่องาน รหัส คำอธิบาย…" />}>
+        <FilterSelect param="active" label="การใช้งาน" options={[{ value: "1", label: "ใช้งานอยู่" }, { value: "0", label: "ปิดใช้งาน" }]} />
+        <ClearFilters params={["active"]} />
+      </Toolbar>
+      <Card className="animate-fade-up overflow-hidden">
+        {rows.length === 0 && filtered ? (
+          <NoSearchResults q={q} />
+        ) : rows.length === 0 ? (
+          <EmptyState icon={<Wrench />} title="ยังไม่มีงานบริการ" />
+        ) : (
+          <Table>
+            <thead>
+              <tr><Th>งานบริการ</Th><Th>รหัส</Th><Th>รอบ กม.</Th><Th>รอบเดือน</Th><Th>ใช้ในแผน</Th><Th>สถานะ</Th><Th /></tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <Tr key={s.id} className={s.isActive ? "" : "opacity-55"}>
+                  <Td className="font-medium">{s.name}{s.description ? <p className="text-xs font-normal text-muted">{s.description}</p> : null}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs text-muted">{s.code}</Td>
+                  <Td className="tabular-nums">{s.defaultIntervalKm ? s.defaultIntervalKm.toLocaleString("th-TH") : "—"}</Td>
+                  <Td className="tabular-nums">{s.defaultIntervalMonths ?? "—"}</Td>
+                  <Td className="tabular-nums">{s._count.maintenancePlans} คัน</Td>
+                  <Td><Badge tone={s.isActive ? "success" : "neutral"} dot>{s.isActive ? "ใช้งาน" : "ปิดใช้งาน"}</Badge></Td>
+                  <Td className="text-right">
+                    <ActionButton action={toggleActive} fields={{ kind: "serviceType", id: s.id, active: String(!s.isActive) }} variant="ghost">
+                      {s.isActive ? "ปิดใช้งาน" : "เปิดใช้งาน"}
+                    </ActionButton>
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </Card>
+    </>
   );
 }

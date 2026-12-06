@@ -3,22 +3,24 @@ import { redirect } from "next/navigation";
 import { Eye, LogIn, LogOut } from "lucide-react";
 import { exitGuestAction, signOutAction } from "@/app/actions/auth";
 import { ReadOnlyProvider } from "@/components/auth/read-only";
-import { Sidebar } from "@/components/layout/sidebar";
+import { Dropdown, Navbar } from "@/components/layout/navbar";
 import { QueryProvider } from "@/components/providers/query-provider";
 import { Skeleton } from "@/components/ui/data";
 import { SubmitButton } from "@/components/ui/submit-button";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { deniedRedirectPath, getViewer, type Viewer } from "@/lib/auth/viewer";
+import { initials } from "@/lib/format";
 import { userRole } from "@/lib/labels";
 import { getAppSettings } from "@/lib/settings";
 
-/** Layout for every page after sign-in / guest mode: sidebar + access check */
+/** Layout for every page after sign-in / guest mode: top navbar + access check */
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <QueryProvider>
-      <Suspense fallback={<SidebarSkeleton />}>
-        <AppSidebar />
+      <Suspense fallback={<NavbarSkeleton />}>
+        <AppNavbar />
       </Suspense>
-      <main className="lg:pl-64">
+      <main>
         <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
           <Suspense fallback={<Skeleton className="h-16 w-80" />}>
             <AccessGate>{children}</AccessGate>
@@ -66,28 +68,63 @@ function GuestBanner() {
   );
 }
 
-/** Static sidebar placeholder while the user loads (no hooks like usePathname, which aren't allowed in a Suspense fallback) */
-function SidebarSkeleton() {
+/** Static navbar placeholder while the user loads (no hooks like usePathname, which aren't allowed in a Suspense fallback) */
+function NavbarSkeleton() {
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col gap-6 border-r border-border bg-surface/80 px-4 py-6 backdrop-blur-xl lg:flex">
-      <Skeleton className="h-10 w-40" />
-      {Array.from({ length: 7 }, (_, i) => (
-        <Skeleton key={i} className="h-8 w-full" />
-      ))}
-      <Skeleton className="mt-auto h-16 rounded-2xl" />
-    </aside>
+    <header className="sticky top-0 z-30 border-b border-border bg-surface/80 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-6 px-4 sm:px-6 lg:px-10">
+        <Skeleton className="h-9 w-36" />
+        <div className="hidden gap-2 lg:flex">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} className="h-8 w-24" />
+          ))}
+        </div>
+        <Skeleton className="ml-auto size-9 rounded-full" />
+      </div>
+    </header>
   );
 }
 
-const initials = (name: string) => name.trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
-async function AppSidebar() {
+async function AppNavbar() {
   const [viewer, settings] = await Promise.all([getViewer(), getAppSettings()]);
   const hidden = [
     ...(viewer?.kind === "user" ? [] : ["/users", "/settings"]),
     ...(settings.inventoryEnabled ? [] : ["/parts"]), // no stock kept → no stock menu
   ];
-  return <Sidebar hiddenHrefs={hidden} userSlot={<ViewerCard viewer={viewer} />} />;
+  return <Navbar hiddenHrefs={hidden} userMenu={<UserMenu viewer={viewer} />} />;
+}
+
+/** Avatar button at the right of the navbar; opens the theme toggle and the account card (with sign out) */
+function UserMenu({ viewer }: { viewer: Viewer }) {
+  if (!viewer) return null;
+  return (
+    <Dropdown
+      label="บัญชีผู้ใช้"
+      align="right"
+      className="rounded-full transition hover:ring-4 hover:ring-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+      panelClassName="w-72 space-y-2"
+      trigger={<ViewerAvatar viewer={viewer} />}
+    >
+      <ViewerCard viewer={viewer} />
+      <ThemeToggle />
+    </Dropdown>
+  );
+}
+
+function ViewerAvatar({ viewer }: { viewer: NonNullable<Viewer> }) {
+  const guest = viewer.kind === "guest";
+  return (
+    <span
+      className={
+        guest
+          ? "grid size-10 shrink-0 place-items-center rounded-full bg-info-soft text-info"
+          : "grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-primary-2 text-sm font-semibold text-white shadow-glow"
+      }
+    >
+      {guest ? <Eye className="size-[18px]" /> : initials(viewer.user.name)}
+    </span>
+  );
 }
 
 function ViewerCard({ viewer }: { viewer: Viewer }) {
@@ -95,15 +132,7 @@ function ViewerCard({ viewer }: { viewer: Viewer }) {
   const guest = viewer.kind === "guest";
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2/60 p-3">
-      <span
-        className={
-          guest
-            ? "grid size-10 shrink-0 place-items-center rounded-full bg-info-soft text-info"
-            : "grid size-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-primary-2 text-sm font-semibold text-white shadow-glow"
-        }
-      >
-        {guest ? <Eye className="size-[18px]" /> : initials(viewer.user.name)}
-      </span>
+      <ViewerAvatar viewer={viewer} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{guest ? "ผู้เยี่ยมชม" : viewer.user.name}</p>
         <p className="truncate text-xs text-muted">{guest ? "ดูได้อย่างเดียว" : userRole[viewer.user.role].label}</p>

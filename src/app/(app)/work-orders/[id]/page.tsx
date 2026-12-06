@@ -23,6 +23,14 @@ import { RepairModeFields } from "@/components/forms/repair-mode-fields";
 import { providerOptions, serviceTypeOptions, userOptions } from "@/lib/queries";
 import type { WorkOrderStatus } from "@/generated/prisma/enums";
 
+/** Tab title: code and job, e.g. "WO-2026-0002 · เสียงสายพานดัง" */
+export async function generateMetadata({ params }: PageProps<"/work-orders/[id]">) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return {};
+  const wo = await prisma.workOrder.findUnique({ where: { id }, select: { code: true, title: true } });
+  return wo ? { title: `${wo.code} · ${wo.title}` } : {};
+}
+
 export default function WorkOrderDetailPage({ params }: PageProps<"/work-orders/[id]">) {
   return (
     <Suspense
@@ -215,7 +223,7 @@ async function WorkOrderDetail({ params }: { params: PageProps<"/work-orders/[id
             {closed ? null : (
               <EditOnly>
                 <div className="border-t border-border p-5">
-                  <WorkOrderItemForm workOrderId={wo.id} serviceTypes={serviceTypes} repairMode={wo.repairMode} inventoryEnabled={settings.inventoryEnabled} />
+                  <WorkOrderItemForm key={wo.repairMode} workOrderId={wo.id} serviceTypes={serviceTypes} repairMode={wo.repairMode} inventoryEnabled={settings.inventoryEnabled} />
                 </div>
               </EditOnly>
             )}

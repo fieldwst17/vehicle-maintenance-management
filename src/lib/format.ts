@@ -32,8 +32,22 @@ export function daysUntil(d: Date): number {
   return Math.round((target.getTime() - today.getTime()) / 86_400_000);
 }
 
-/** yyyy-mm-dd for <input type="date"> */
+/** yyyy-mm-dd for <input type="date">, as the calendar date in Bangkok (toISOString would give the UTC date: yesterday before 07:00) */
 export function toDateInput(d: Date | null | undefined): string {
   if (!d) return "";
-  return new Date(d).toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(d));
+}
+
+/**
+ * Up to two initials for an avatar. Thai words can start with a leading vowel (เ แ โ ใ ไ) that is written
+ * before the consonant it belongs to: skip it, so "เกียรติ" gives "ก", not "เ".
+ */
+export function initials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/^[เแโใไ]/, "")[0] ?? word[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 }

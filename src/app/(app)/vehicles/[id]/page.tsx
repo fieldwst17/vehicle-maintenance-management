@@ -20,6 +20,14 @@ import { dueState } from "@/lib/maintenance";
 import { serviceTypeOptions } from "@/lib/queries";
 import type { VehicleStatus } from "@/generated/prisma/enums";
 
+/** Tab title: the plate, e.g. "สส 1234 กรุงเทพมหานคร" */
+export async function generateMetadata({ params }: PageProps<"/vehicles/[id]">) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return {};
+  const v = await prisma.vehicle.findUnique({ where: { id }, select: { plateNumber: true, plateProvince: true } });
+  return v ? { title: `${v.plateNumber} ${v.plateProvince}` } : {};
+}
+
 export default function VehicleDetailPage({ params }: PageProps<"/vehicles/[id]">) {
   return (
     <Suspense fallback={<DetailSkeleton />}>

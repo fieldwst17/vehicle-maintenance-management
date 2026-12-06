@@ -55,6 +55,9 @@ export const workOrderStatus: LabelMap<WorkOrderStatus> = {
   CANCELLED: { label: "ยกเลิก", tone: "danger" },
 };
 
+/** Work orders that are still open (not completed or cancelled), used by the dashboard card and the "open" filter */
+export const OPEN_WORK_ORDER_STATUSES = ["DRAFT", "SCHEDULED", "IN_PROGRESS", "ON_HOLD"] as const satisfies readonly WorkOrderStatus[];
+
 export const approvalStatus: LabelMap<CostApprovalStatus> = {
   PENDING: { label: "รออนุมัติ", tone: "warning" },
   APPROVED: { label: "อนุมัติแล้ว", tone: "success" },

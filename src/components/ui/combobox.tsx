@@ -41,7 +41,25 @@ export function Combobox({
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+  // Open upward when the list (max 15rem) would not fit below, e.g. a field near the bottom of a modal's scroll area
+  const [dropUp, setDropUp] = useState(false);
+
+  function openList() {
+    const input = inputRef.current;
+    if (input) {
+      // The box that would clip the list: the nearest scrolling ancestor, or the window
+      let clip: HTMLElement | null = input.parentElement;
+      while (clip && !/(auto|scroll|hidden)/.test(getComputedStyle(clip).overflowY)) clip = clip.parentElement;
+      const bounds = clip ? clip.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const rect = input.getBoundingClientRect();
+      const below = Math.min(bounds.bottom, window.innerHeight) - rect.bottom;
+      const above = rect.top - Math.max(bounds.top, 0);
+      setDropUp(below < 260 && above > below);
+    }
+    setOpen(true);
+  }
 
   const filtered = useMemo(() => {
     const q = query?.trim().toLowerCase();
@@ -63,7 +81,7 @@ export function Combobox({
   }
 
   function move(delta: number) {
-    if (!open) return setOpen(true);
+    if (!open) return openList();
     const next = Math.max(0, Math.min(filtered.length - 1, active + delta));
     setActive(next);
     listRef.current?.children[next]?.scrollIntoView({ block: "nearest" });
@@ -88,6 +106,7 @@ export function Combobox({
   return (
     <div className="relative">
       <input
+        ref={inputRef}
         name={name}
         value={value}
         required={required}
@@ -99,8 +118,8 @@ export function Combobox({
         aria-controls={listId}
         aria-autocomplete="list"
         className={cn(control, "h-10 pr-9 disabled:cursor-not-allowed disabled:opacity-60")}
-        onFocus={() => (setOpen(true), setQuery(null), setActive(Math.max(0, options.indexOf(value))))}
-        onClick={() => setOpen(true)}
+        onFocus={() => (openList(), setQuery(null), setActive(Math.max(0, options.indexOf(value))))}
+        onClick={() => !open && openList()}
         onBlur={() => {
           setOpen(false);
           setQuery(null);
@@ -111,14 +130,14 @@ export function Combobox({
           set(e.target.value);
           setQuery(e.target.value);
           setActive(0);
-          setOpen(true);
+          if (!open) openList();
         }}
         onKeyDown={onKeyDown}
       />
       <ChevronDown aria-hidden className={cn("pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted transition-transform duration-200", open && "rotate-180")} />
 
       {open && !disabled ? (
-        <div className="absolute inset-x-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-border bg-surface shadow-lift animate-fade-up [animation-duration:150ms]">
+        <div className={cn("absolute inset-x-0 z-30 overflow-hidden rounded-xl border border-border bg-surface shadow-lift animate-fade-up [animation-duration:150ms]", dropUp ? "bottom-full mb-1.5" : "top-full mt-1.5")}>
           <ul ref={listRef} id={listId} role="listbox" className={cn("max-h-60 overflow-y-auto overscroll-contain p-1", filtered.length === 0 && "hidden")}>
             {filtered.map((o, i) => (
               <li

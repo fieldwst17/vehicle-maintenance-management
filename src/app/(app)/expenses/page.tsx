@@ -6,8 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { LabelBadge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardHeader } from "@/components/ui/card";
-import { EmptyState, PageHeader, Skeleton, StatCard, Table, TableSkeleton, Td, Th, Tr } from "@/components/ui/data";
-import { DateRangeFilter } from "@/components/ui/filters";
+import { EmptyState, NoSearchResults, PageHeader, Skeleton, StatCard, Table, TableSkeleton, Td, Th, Tr, Toolbar } from "@/components/ui/data";
+import { DateRangeFilter, SearchInput } from "@/components/ui/filters";
+import { getSearchQuery, matchesSearch } from "@/lib/search";
 import { getApprovedExpenses, parseRange } from "@/lib/expenses";
 import { formatDate, formatMoney } from "@/lib/format";
 import { approvalStatus } from "@/lib/labels";
@@ -32,9 +33,14 @@ export default function ExpensesPage({ searchParams }: PageProps<"/expenses">) {
 
 async function Expenses({ searchParams }: { searchParams: PageProps<"/expenses">["searchParams"] }) {
   await connection();
-  const range = parseRange(await searchParams);
+  const sp = await searchParams;
+  const range = parseRange(sp);
+  const q = getSearchQuery(sp);
   const { items, totals } = await getApprovedExpenses(range);
-  const qs = new URLSearchParams(range).toString();
+  const qs = new URLSearchParams(range).toString(); // PDF / Excel: the whole range, not the search
+  // Stat cards cover the whole range; the table (and its total row) follow the search
+  const visible = items.filter((i) => matchesSearch(q, i.approvalNumber, i.code, i.title, i.vehicle, i.vehicleName, i.provider, i.invoiceNumber, i.expenseAccount));
+  const visibleTotal = visible.reduce((a, i) => a + i.totalCost, 0);
 
   return (
     <>
@@ -53,9 +59,16 @@ async function Expenses({ searchParams }: { searchParams: PageProps<"/expenses">
         <StatCard label="อื่น ๆ" value={formatMoney(totals.otherCost)} icon={<Receipt />} accent="success" delay={180} />
       </div>
 
+      <Toolbar search={<SearchInput placeholder="ค้นหาเลขที่ งาน ทะเบียน อู่ ใบแจ้งหนี้…" />} />
       <Card className="animate-fade-up overflow-hidden">
-        <CardHeader icon={<BadgeCheck />} title="รายการที่อนุมัติแล้ว" description={`${formatDate(new Date(range.from))} – ${formatDate(new Date(range.to))}`} />
-        {items.length === 0 ? (
+        <CardHeader
+          icon={<BadgeCheck />}
+          title="รายการที่อนุมัติแล้ว"
+          description={`${formatDate(new Date(range.from))} – ${formatDate(new Date(range.to))}${q ? ` · พบ ${visible.length} จาก ${items.length} รายการ` : ""}`}
+        />
+        {visible.length === 0 && q ? (
+          <NoSearchResults q={q} />
+        ) : items.length === 0 ? (
           <EmptyState icon={<Coins />} title="ไม่มีค่าใช้จ่ายที่อนุมัติในช่วงนี้" description="ค่าใช้จ่ายจะเข้ามาที่นี่เมื่อปิดงานและได้รับการอนุมัติ" />
         ) : (
           <Table>
@@ -65,9 +78,9 @@ async function Expenses({ searchParams }: { searchParams: PageProps<"/expenses">
               </tr>
             </thead>
             <tbody>
-              {items.map((i) => (
+              {visible.map((i) => (
                 <Tr key={i.id}>
-                  <Td className="font-mono text-xs">
+                  <Td className="whitespace-nowrap font-mono text-xs">
                     <Link href={`/documents/approval/${i.id}`} target="_blank" className="text-primary hover:underline">{i.approvalNumber}</Link>
                   </Td>
                   <Td className="text-muted">{formatDate(i.approvedAt)}</Td>
@@ -77,18 +90,18 @@ async function Expenses({ searchParams }: { searchParams: PageProps<"/expenses">
                   </Td>
                   <Td>{i.vehicle}<p className="text-xs text-muted">{i.vehicleName}</p></Td>
                   <Td>{i.provider || "—"}<p className="text-xs text-muted">{i.invoiceNumber || " "}</p></Td>
-                  <Td className="font-mono text-xs">{i.expenseAccount || "—"}</Td>
+                  <Td className="whitespace-nowrap font-mono text-xs">{i.expenseAccount || "—"}</Td>
                   <Td className="text-right font-semibold tabular-nums">{formatMoney(i.totalCost)}</Td>
                 </Tr>
               ))}
               <tr>
                 <Td className="bg-surface-2/60 font-semibold" />
                 <Td className="bg-surface-2/60" />
-                <Td className="bg-surface-2/60 font-semibold">รวมทั้งสิ้น</Td>
+                <Td className="bg-surface-2/60 font-semibold">{q ? "รวมเฉพาะที่ค้นหา" : "รวมทั้งสิ้น"}</Td>
                 <Td className="bg-surface-2/60" />
                 <Td className="bg-surface-2/60" />
                 <Td className="bg-surface-2/60" />
-                <Td className="bg-surface-2/60 text-right text-base font-semibold tabular-nums text-primary">{formatMoney(totals.totalCost)}</Td>
+                <Td className="bg-surface-2/60 text-right text-base font-semibold tabular-nums text-primary">{formatMoney(visibleTotal)}</Td>
               </tr>
             </tbody>
           </Table>

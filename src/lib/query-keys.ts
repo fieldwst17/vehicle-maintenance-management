@@ -13,7 +13,7 @@ export async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T
 
 export type NavBadges = {
   /** Keyed by nav href */
-  [href: string]: { count: number; tone: "danger" | "warning" | "primary" } | undefined;
+  [href: string]: { count: number; tone: "danger" | "warning" | "primary"; /** What the number counts, shown on hover */ title: string } | undefined;
 };
 
 export type PartHit = { id: string; name: string; partNumber: string; unit: string; unitCost: number; stockQuantity: number; low: boolean };

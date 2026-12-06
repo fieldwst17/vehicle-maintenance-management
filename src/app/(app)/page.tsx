@@ -11,7 +11,8 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState, PageHeader, Skeleton, StatCard, TableSkeleton } from "@/components/ui/data";
 import { daysFromNow, daysUntil, formatDate, formatMoney, formatNumber } from "@/lib/format";
-import { documentType, workOrderStatus } from "@/lib/labels";
+import { OPEN_WORK_ORDER_STATUSES, documentType, workOrderStatus } from "@/lib/labels";
+import { approvedExpensesWhere, defaultRange } from "@/lib/expenses";
 import { dueState } from "@/lib/maintenance";
 
 export default function DashboardPage() {
@@ -64,24 +65,21 @@ function StatsSkeleton() {
 
 async function Stats() {
   await connection();
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-
   const [vehicles, inMaintenance, openOrders, criticalOrders, monthCost] = await Promise.all([
     prisma.vehicle.count({ where: { status: { not: "RETIRED" } } }),
     prisma.vehicle.count({ where: { status: "IN_MAINTENANCE" } }),
-    prisma.workOrder.count({ where: { status: { in: ["DRAFT", "SCHEDULED", "IN_PROGRESS", "ON_HOLD"] } } }),
-    prisma.workOrder.count({ where: { status: { in: ["DRAFT", "SCHEDULED", "IN_PROGRESS", "ON_HOLD"] }, priority: "CRITICAL" } }),
-    prisma.workOrder.aggregate({ _sum: { totalCost: true }, where: { status: "COMPLETED", completedAt: { gte: monthStart } } }),
+    prisma.workOrder.count({ where: { status: { in: [...OPEN_WORK_ORDER_STATUSES] } } }),
+    prisma.workOrder.count({ where: { status: { in: [...OPEN_WORK_ORDER_STATUSES] }, priority: "CRITICAL" } }),
+    // Same rule as the expenses page (approved, by approval date, this month Bangkok time) so the totals match
+    prisma.workOrder.aggregate({ _sum: { totalCost: true }, where: approvedExpensesWhere(defaultRange()) }),
   ]);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <StatCard label="ยานพาหนะทั้งหมด" value={formatNumber(vehicles)} hint="ไม่รวมรถที่ปลดระวาง" icon={<Car />} accent="primary" />
-      <StatCard label="กำลังซ่อม" value={formatNumber(inMaintenance)} hint={vehicles ? `${Math.round((inMaintenance / vehicles) * 100)}% ของรถทั้งหมด` : "—"} icon={<Wrench />} accent="warning" delay={60} />
-      <StatCard label="ใบสั่งงานที่เปิดอยู่" value={formatNumber(openOrders)} hint={criticalOrders ? `เร่งด่วน ${criticalOrders} งาน` : "ไม่มีงานเร่งด่วน"} icon={<ClipboardList />} accent="info" delay={120} />
-      <StatCard label="ค่าซ่อมเดือนนี้" value={formatMoney(monthCost._sum.totalCost)} hint="จากงานที่ปิดแล้ว" icon={<Wallet />} accent="success" delay={180} />
+      <StatCard label="ยานพาหนะทั้งหมด" value={formatNumber(vehicles)} hint="ไม่รวมรถที่ปลดระวาง" icon={<Car />} accent="primary" href="/vehicles" />
+      <StatCard label="กำลังซ่อม" value={formatNumber(inMaintenance)} hint={vehicles ? `${Math.round((inMaintenance / vehicles) * 100)}% ของรถทั้งหมด` : "—"} icon={<Wrench />} accent="warning" delay={60} href="/vehicles?status=IN_MAINTENANCE" />
+      <StatCard label="ใบสั่งงานที่เปิดอยู่" value={formatNumber(openOrders)} hint={criticalOrders ? `เร่งด่วน ${criticalOrders} งาน` : "ไม่มีงานเร่งด่วน"} icon={<ClipboardList />} accent="info" delay={120} href="/work-orders?status=OPEN" />
+      <StatCard label="ค่าซ่อมเดือนนี้" value={formatMoney(monthCost._sum.totalCost)} hint="จากงานที่อนุมัติแล้ว" icon={<Wallet />} accent="success" delay={180} href="/expenses" />
     </div>
   );
 }

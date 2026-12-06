@@ -43,6 +43,12 @@ export function WorkOrderItemForm({
     { value: "OTHER", label: external ? "เหมาจ่าย / อื่น ๆ" : "อื่น ๆ" },
   ];
 
+  // The part picker unmounts when the type changes, so forget the part it had picked
+  function changeType(next: string) {
+    setType(next);
+    setPart(null);
+  }
+
   function pickSource(next: Source) {
     setSource(next);
     setPart(null);
@@ -56,10 +62,10 @@ export function WorkOrderItemForm({
           <span>ใส่รายการตามใบแจ้งหนี้ของอู่ทีละบรรทัด หรือเลือก “เหมาจ่าย” แล้วใส่ยอดรวมบรรทัดเดียวก็ได้</span>
         </p>
       ) : null}
-      <InlineForm action={addWorkOrderItem} className="grid gap-3 rounded-2xl border border-dashed border-border bg-surface-2/50 p-4 md:grid-cols-6 md:items-end">
+      <InlineForm action={addWorkOrderItem} onSuccess={() => setPart(null)} className="grid gap-3 rounded-2xl border border-dashed border-border bg-surface-2/50 p-4 md:grid-cols-6 md:items-start">
         <input type="hidden" name="workOrderId" value={workOrderId} />
         <Field label="ประเภท" className="md:col-span-2">
-          <Select name="itemType" options={typeOptions} value={type} onValueChange={setType} />
+          <Select name="itemType" options={typeOptions} value={type} onValueChange={changeType} />
         </Field>
 
         {fromStock ? (
@@ -122,7 +128,8 @@ export function WorkOrderItemForm({
         <Field label="ราคา/หน่วย" className="md:col-span-1">
           <Input name="unitCost" type="number" min={0} step="0.01" placeholder={fromStock ? (part ? String(part.unitCost) : "อัตโนมัติ") : "0"} />
         </Field>
-        <div className="md:col-span-1">
+        {/* The button has no label: sit it at the bottom of its row, level with the inputs beside it */}
+        <div className="md:col-span-1 md:self-end">
           <SubmitButton variant="primary" className="w-full" aria-label="เพิ่มรายการ">
             <Plus />
           </SubmitButton>

@@ -28,7 +28,7 @@ export function NavBadge({ href }: { href: string }) {
     <span
       key={badge.count} // re-mount on change so the pop animation plays when the number moves
       className={cn("min-w-5 rounded-full px-1.5 py-px text-center text-[11px] font-semibold tabular-nums shadow-soft animate-pop", tones[badge.tone])}
-      title={`${badge.count} รายการที่ต้องดำเนินการ`}
+      title={badge.title}
     >
       {badge.count > 99 ? "99+" : badge.count}
     </span>

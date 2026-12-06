@@ -14,7 +14,13 @@ import { cn } from "@/lib/cn";
 import { formatDateTime, formatMoney, formatNumber, toNumber } from "@/lib/format";
 import { stockMovementType } from "@/lib/labels";
 
-export const metadata = { title: "ความเคลื่อนไหวสต็อก" };
+/** Tab title: the part's name */
+export async function generateMetadata({ params }: PageProps<"/parts/[id]">) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { title: "ความเคลื่อนไหวสต็อก" };
+  const part = await prisma.part.findUnique({ where: { id }, select: { name: true } });
+  return { title: part ? `${part.name} · สต็อก` : "ความเคลื่อนไหวสต็อก" };
+}
 
 const LEDGER_LIMIT = 200;
 

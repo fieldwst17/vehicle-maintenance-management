@@ -28,7 +28,16 @@ export function Modal({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // autoFocus fired while the dialog was still hidden, and showModal() then focuses the header's close button
+      // (Enter would close the modal). Put focus on the first field of the body instead.
+      dialog
+        .querySelector<HTMLElement>(
+          ':scope > :not(:first-child) :is(input:not([type=hidden]):not([tabindex="-1"]), textarea, button[role=combobox]):not(:disabled)',
+        )
+        ?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 

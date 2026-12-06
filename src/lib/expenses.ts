@@ -23,12 +23,17 @@ export function parseRange(sp: Record<string, string | string[] | undefined>) {
   return from <= to ? { from, to } : { from: to, to: from };
 }
 
+/** Which work orders count as expenses in a range: approved, by approval date (Bangkok time). Shared with the dashboard card */
+export function approvedExpensesWhere(range: { from: string; to: string }) {
+  return {
+    approvalStatus: "APPROVED" as const,
+    approvedAt: { gte: new Date(`${range.from}T00:00:00+07:00`), lte: new Date(`${range.to}T23:59:59.999+07:00`) },
+  };
+}
+
 export async function getApprovedExpenses(range: { from: string; to: string }) {
   const rows = await prisma.workOrder.findMany({
-    where: {
-      approvalStatus: "APPROVED",
-      approvedAt: { gte: new Date(`${range.from}T00:00:00+07:00`), lte: new Date(`${range.to}T23:59:59.999+07:00`) },
-    },
+    where: approvedExpensesWhere(range),
     orderBy: { approvedAt: "asc" },
     include: {
       vehicle: { select: { plateNumber: true, plateProvince: true, brand: true, model: true } },

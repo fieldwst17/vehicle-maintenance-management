@@ -1,6 +1,10 @@
-import { CalendarClock, Car, ClipboardList, Coins, LayoutDashboard, Package, Settings, Users, Warehouse, Wrench } from "lucide-react";
+import { CalendarClock, Car, ClipboardList, Coins, LayoutDashboard, Package, Settings, Users, Warehouse, Wrench, type LucideIcon } from "lucide-react";
 
-export const navGroups = [
+export type NavItem = { href: string; label: string; icon: LucideIcon };
+/** collapsed: shown as one dropdown in the desktop navbar instead of inline links */
+export type NavGroup = { label: string; items: NavItem[]; collapsed?: boolean };
+
+export const navGroups: NavGroup[] = [
   {
     label: "ภาพรวม",
     items: [{ href: "/", label: "แดชบอร์ด", icon: LayoutDashboard }],
@@ -16,6 +20,7 @@ export const navGroups = [
   },
   {
     label: "ข้อมูลหลัก",
+    collapsed: true,
     items: [
       { href: "/service-types", label: "ประเภทงานบริการ", icon: Wrench },
       { href: "/providers", label: "อู่ / ศูนย์บริการ", icon: Warehouse },

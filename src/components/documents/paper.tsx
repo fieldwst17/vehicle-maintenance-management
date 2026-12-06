@@ -6,9 +6,12 @@ export function Paper({ children }: { children: ReactNode }) {
     <>
       {/* A4 page settings for printing */}
       <style>{`@page { size: A4; margin: 12mm; }`}</style>
-      <article className="mx-auto w-full max-w-[210mm] bg-white px-[14mm] py-[12mm] text-[13px] leading-relaxed text-zinc-900 shadow-xl print:max-w-none print:p-0 print:shadow-none">
-        {children}
-      </article>
+      {/* Phones: the sheet keeps its A4 layout and scrolls sideways here instead of overflowing the page */}
+      <div className="overflow-x-auto print:overflow-visible">
+        <article className="mx-auto w-full min-w-[640px] max-w-[210mm] bg-white px-[14mm] py-[12mm] text-[13px] leading-relaxed text-zinc-900 shadow-xl print:min-w-0 print:max-w-none print:p-0 print:shadow-none">
+          {children}
+        </article>
+      </div>
     </>
   );
 }

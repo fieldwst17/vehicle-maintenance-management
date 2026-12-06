@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist_Mono, IBM_Plex_Sans_Thai, Inter } from "next/font/google";
 import { ToastProvider } from "@/components/ui/toast";
+import { LocatorRuntime } from "@/components/providers/locator-runtime";
 import "./globals.css";
 
 const thai = IBM_Plex_Sans_Thai({ variable: "--font-thai", subsets: ["thai", "latin"], weight: ["300", "400", "500", "600", "700"] });
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full font-sans">
         <ToastProvider>{children}</ToastProvider>
+        {process.env.NODE_ENV === "development" && <LocatorRuntime />}
       </body>
     </html>
   );

@@ -1,13 +1,13 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ActionState } from "@/lib/action-state";
 import { Button } from "./button";
 import { useConfirm, type ConfirmOptions } from "./confirm-dialog";
 import type { ButtonSize, ButtonVariant } from "./button-styles";
 import { Modal } from "./modal";
-import { SubmitButton } from "./submit-button";
+import { FormPendingContext, SubmitButton } from "./submit-button";
 import { useToast } from "./toast";
 import { useReadOnly } from "@/components/auth/read-only";
 
@@ -29,6 +29,20 @@ function useActionWithToast(action: Action, onSuccess?: () => void) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
   return { state, formAction, pending };
+}
+
+/**
+ * onSubmit handler that runs the action without <form action={...}>.
+ * React resets a <form action> form after every submit, success or not, so a rejected save
+ * (e.g. duplicate plate) used to wipe what the user typed. Dispatching it ourselves keeps the fields;
+ * clearing after success is done explicitly (modal unmounts / InlineForm remounts).
+ */
+function submitWith(formAction: (formData: FormData) => void) {
+  return (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+    startTransition(() => formAction(formData));
+  };
 }
 
 /**
@@ -80,20 +94,22 @@ export function ModalForm({
 }
 
 function ModalFormBody({ action, submitLabel, onClose, children }: { action: Action; submitLabel: string; onClose: () => void; children: ReactNode }) {
-  const { state, formAction } = useActionWithToast(action, onClose);
+  const { state, formAction, pending } = useActionWithToast(action, onClose);
   return (
-    <form action={formAction} className="flex flex-col">
-      <div className="max-h-[65vh] space-y-4 overflow-y-auto px-6 py-5">
-        {children}
-        {state && !state.ok ? <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{state.message}</p> : null}
-      </div>
-      <div className="flex justify-end gap-2 border-t border-border bg-surface-2/60 px-6 py-4">
-        <Button type="button" variant="ghost" onClick={onClose}>
-          ยกเลิก
-        </Button>
-        <SubmitButton pendingText="กำลังบันทึก…">{submitLabel}</SubmitButton>
-      </div>
-    </form>
+    <FormPendingContext value={pending}>
+      <form onSubmit={submitWith(formAction)} className="flex flex-col">
+        <div className="max-h-[65vh] space-y-4 overflow-y-auto px-6 py-5">
+          {children}
+          {state && !state.ok ? <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{state.message}</p> : null}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-border bg-surface-2/60 px-6 py-4">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            ยกเลิก
+          </Button>
+          <SubmitButton pendingText="กำลังบันทึก…">{submitLabel}</SubmitButton>
+        </div>
+      </form>
+    </FormPendingContext>
   );
 }
 
@@ -104,24 +120,32 @@ export function InlineForm({
   className,
   resetOnSuccess = true,
   readOnlyMode = "hide",
+  onSuccess,
 }: {
   action: Action;
   children: ReactNode;
   className?: string;
   resetOnSuccess?: boolean;
+  /** Called after a successful save (e.g. to clear state the parent keeps about the form) */
+  onSuccess?: () => void;
   /** Guest mode: "hide" = don't render, "disable" = render the form but disable every field (to show values) */
   readOnlyMode?: "hide" | "disable";
 }) {
   const readOnly = useReadOnly();
   const [formKey, setFormKey] = useState(0);
-  const { formAction } = useActionWithToast(action, () => resetOnSuccess && setFormKey((k) => k + 1));
+  const { formAction, pending } = useActionWithToast(action, () => {
+    if (resetOnSuccess) setFormKey((k) => k + 1);
+    onSuccess?.();
+  });
   if (readOnly && readOnlyMode === "hide") return null;
   return (
-    <form key={formKey} action={formAction} className={className}>
-      <fieldset disabled={readOnly} className="contents">
-        {children}
-      </fieldset>
-    </form>
+    <FormPendingContext value={pending}>
+      <form key={formKey} onSubmit={submitWith(formAction)} className={className}>
+        <fieldset disabled={readOnly} className="contents">
+          {children}
+        </fieldset>
+      </form>
+    </FormPendingContext>
   );
 }
 

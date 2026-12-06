@@ -7,7 +7,9 @@ import { StockMovementFields } from "@/components/forms/stock-movement-fields";
 import { ActionButton, ModalForm } from "@/components/ui/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { EmptyState, PageHeader, StatCard, Table, TableSkeleton, Td, Th, Tr } from "@/components/ui/data";
+import { EmptyState, NoSearchResults, PageHeader, StatCard, Table, TableSkeleton, Td, Th, Tr, Toolbar } from "@/components/ui/data";
+import { ClearFilters, FilterSelect, SearchInput } from "@/components/ui/filters";
+import { getParam, getSearchQuery, matchesSearch } from "@/lib/search";
 import { Field, FormGrid, Input } from "@/components/ui/field";
 import { formatMoney, formatNumber, toNumber } from "@/lib/format";
 import Link from "next/link";
@@ -15,7 +17,7 @@ import { getAppSettings } from "@/lib/settings";
 
 export const metadata = { title: "อะไหล่ & สต็อก" };
 
-export default function PartsPage() {
+export default function PartsPage({ searchParams }: PageProps<"/parts">) {
   return (
     <>
       <PageHeader
@@ -51,17 +53,33 @@ export default function PartsPage() {
         <StockOffNotice />
       </Suspense>
       <Suspense fallback={<Card><TableSkeleton rows={8} /></Card>}>
-        <List />
+        <List searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function List() {
+async function List({ searchParams }: { searchParams: PageProps<"/parts">["searchParams"] }) {
   await connection();
+  const sp = await searchParams;
+  const q = getSearchQuery(sp);
+  const stock = getParam(sp, "stock"); // low | out | ok
+  const active = getParam(sp, "active"); // 1 | 0
+  const filtered = Boolean(q || stock || active);
   const parts = await prisma.part.findMany({ orderBy: [{ isActive: "desc" }, { name: "asc" }] });
   const low = parts.filter((p) => p.isActive && p.reorderLevel !== null && toNumber(p.stockQuantity) <= toNumber(p.reorderLevel));
   const stockValue = parts.reduce((a, p) => a + toNumber(p.stockQuantity) * toNumber(p.unitCost), 0);
+  const isOut = (p: (typeof parts)[number]) => toNumber(p.stockQuantity) <= 0;
+  // Stat cards cover every part; the table follows the search and filters
+  const visible = parts.filter(
+    (p) =>
+      matchesSearch(q, p.name, p.partNumber) &&
+      (stock !== "low" || low.includes(p)) &&
+      (stock !== "out" || isOut(p)) &&
+      (stock !== "ok" || (!low.includes(p) && !isOut(p))) &&
+      (active !== "1" || p.isActive) &&
+      (active !== "0" || !p.isActive),
+  );
 
   return (
     <>
@@ -70,8 +88,23 @@ async function List() {
         <StatCard label="ต่ำกว่าจุดสั่งซื้อ" value={formatNumber(low.length)} icon={<Minus />} accent={low.length ? "danger" : "success"} delay={60} />
         <StatCard label="มูลค่าสต็อก" value={formatMoney(stockValue)} icon={<PackagePlus />} accent="info" delay={120} />
       </div>
+      <Toolbar search={<SearchInput placeholder="ค้นหาชื่อหรือรหัสอะไหล่…" />}>
+        <FilterSelect
+          param="stock"
+          label="สต็อก"
+          options={[
+            { value: "low", label: "ต่ำกว่าจุดสั่งซื้อ", count: low.length },
+            { value: "out", label: "หมดสต็อก", count: parts.filter(isOut).length },
+            { value: "ok", label: "สต็อกปกติ" },
+          ]}
+        />
+        <FilterSelect param="active" label="การใช้งาน" options={[{ value: "1", label: "ใช้งานอยู่" }, { value: "0", label: "ปิดใช้งาน" }]} />
+        <ClearFilters params={["stock", "active"]} />
+      </Toolbar>
       <Card className="animate-fade-up overflow-hidden">
-        {parts.length === 0 ? (
+        {visible.length === 0 && filtered ? (
+          <NoSearchResults q={q} />
+        ) : parts.length === 0 ? (
           <EmptyState icon={<Package />} title="ยังไม่มีอะไหล่ในระบบ" />
         ) : (
           <Table>
@@ -79,7 +112,7 @@ async function List() {
               <tr><Th>อะไหล่</Th><Th className="text-right">ราคา/หน่วย</Th><Th className="text-right">คงเหลือ</Th><Th>สต็อก</Th><Th /></tr>
             </thead>
             <tbody>
-              {parts.map((p) => {
+              {visible.map((p) => {
                 const isLow = low.includes(p);
                 return (
                   <Tr key={p.id} className={p.isActive ? "" : "opacity-55"}>

@@ -27,6 +27,7 @@ export function Select({
   required,
   disabled,
   className,
+  ariaLabel,
 }: {
   name: string;
   options: SelectOption[];
@@ -38,6 +39,8 @@ export function Select({
   required?: boolean;
   disabled?: boolean;
   className?: string;
+  /** Accessible name when there is no visible <label> (e.g. filter dropdowns) */
+  ariaLabel?: string;
 }) {
   const [innerValue, setInnerValue] = useState(defaultValue);
   const value = controlledValue ?? innerValue;
@@ -63,6 +66,7 @@ export function Select({
       >
         <RadixSelect.Trigger
           ref={triggerRef}
+          aria-label={ariaLabel}
           className={cn(
             control,
             "group flex h-10 w-full cursor-pointer items-center justify-between gap-2 text-left",
